@@ -1,0 +1,120 @@
+name: Undeploy from OpenShift
+
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: 'Target namespace for undeployment'
+        required: true
+        type: string
+      confirm_uninstall:
+        description: 'Type "DELETE {namespace}" using the exact namespace name to confirm permanent deletion'
+        required: true
+        type: string
+env:
+  NAMESPACE: ${{ github.event.inputs.namespace }}
+
+jobs:
+  check-confirmation:
+    runs-on: ubuntu-latest
+    # Only run for manual triggers without proper confirmation
+    if: ${{ github.event.inputs.confirm_uninstall != format('DELETE {0}', github.event.inputs.namespace) }}
+    steps:
+      - name: Log confirmation error
+        run: |
+          EXPECTED="DELETE ${{ github.event.inputs.namespace }}"
+          echo "❌ Manual undeploy workflow triggered without proper confirmation"
+          echo ""
+          echo "🛡️  Safety Check Failed:"
+          echo "   - Manual undeployment requires typing the exact phrase including namespace"
+          echo "   - Expected: '$EXPECTED'"
+          echo "   - You entered: '${{ github.event.inputs.confirm_uninstall }}'"
+          echo "   - This prevents accidental deletion of deployments"
+          echo ""
+          echo "📋 To run this workflow:"
+          echo "   1. Go to Actions → Undeploy from OpenShift"
+          echo "   2. Click 'Run workflow'"
+          echo "   3. Specify the target namespace"
+          echo "   4. ✅ Type '$EXPECTED' (without quotes) in the confirmation field"
+          echo "   5. Click 'Run workflow'"
+          echo ""
+          echo "🔍 Current inputs:"
+          echo "   - Namespace: ${{ github.event.inputs.namespace }}"
+          echo "   - Confirmation: '${{ github.event.inputs.confirm_uninstall }}'"
+          echo "   - Required: '$EXPECTED'"
+          exit 1
+
+  undeploy:
+    runs-on: ubuntu-latest
+    # Only run with manual trigger and proper confirmation
+    if: ${{ github.event.inputs.confirm_uninstall == format('DELETE {0}', github.event.inputs.namespace) }}
+
+    steps:
+      - name: Log undeploy initiation
+        run: |
+          echo "🚨 UNDEPLOY OPERATION INITIATED"
+          echo "👤 User: ${{ github.actor }} (${{ github.triggering_actor }})"
+          echo "🎯 Target Namespace: ${{ env.NAMESPACE }}"
+          echo "⏰ Started at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          echo "✅ Confirmation received: ${{ github.event.inputs.confirm_uninstall }}"
+          echo "🔗 Workflow Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Show branch and commit info
+        run: |
+          echo "::group::Repository Information"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit SHA: ${{ github.sha }}"
+          echo "Event: ${{ github.event_name }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Actor: ${{ github.actor }}"
+          echo "::endgroup::"
+
+      - name: Install OpenShift CLI
+        uses: redhat-actions/openshift-tools-installer@v1
+        with:
+          oc: 4
+
+      - name: Login to OpenShift
+        uses: redhat-actions/oc-login@v1
+        with:
+          openshift_server_url: ${{ secrets.OPENSHIFT_SERVER }}
+          openshift_token: ${{ secrets.OPENSHIFT_TOKEN }}
+          insecure_skip_tls_verify: true # Set to false if we have a valid certificate
+
+      - name: Show deployment context
+        run: |
+          echo "📋 Undeploy Context:"
+          echo "  Run Type: manual"
+          echo "  Namespace: ${{ env.NAMESPACE }}"
+          echo "  Trigger: workflow_dispatch"
+          echo "  Triggered by: ${{ github.actor }}"
+          echo "  User ID: ${{ github.triggering_actor }}"
+          echo "  Timestamp: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          echo "  Repository: ${{ github.repository }}"
+          echo "  Branch: ${{ github.ref_name }}"
+          echo "  Commit: ${{ github.sha }}"
+          echo "  Workflow Run: ${{ github.run_id }}"
+          echo "  Confirmation: ${{ github.event.inputs.confirm_uninstall }}"
+
+      - name: Show resources before uninstall
+        run: |
+          echo "📊 Resources in namespace ${{ env.NAMESPACE }} before uninstall:"
+          make status NAMESPACE=${{ env.NAMESPACE }}
+
+      - name: Uninstall metrics-summarizer with Makefile
+        env:
+          NAMESPACE: ${{ env.NAMESPACE }}
+        run: |
+          echo "🗑️ Uninstalling from namespace: ${{ env.NAMESPACE }}"
+          make uninstall NAMESPACE=${{ env.NAMESPACE }}
+
+      - name: Log undeploy completion
+        run: |
+          echo "✅ UNDEPLOY OPERATION COMPLETED"
+          echo "👤 User: ${{ github.actor }} (${{ github.triggering_actor }})"
+          echo "🎯 Namespace: ${{ env.NAMESPACE }} - UNDEPLOYED"
+          echo "⏰ Completed at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          echo "🔗 Workflow Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"

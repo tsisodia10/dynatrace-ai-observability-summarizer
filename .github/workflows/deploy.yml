@@ -1,0 +1,57 @@
+name: Deploy to OpenShift
+
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: 'Target namespace for deployment (e.g., ai-observability)'
+        required: true
+        type: string
+      force_deploy:
+        description: 'Force deployment even if build workflow did not run'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  NAMESPACE: ${{ github.event.inputs.namespace }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+
+      - name: Show branch and commit info
+        run: |
+          echo "::group::Repository Information"
+          echo "Checked out branch: $(git branch --show-current)"
+          echo "Event: ${{ github.event_name }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Actor: ${{ github.actor }}"
+          echo "Target namespace: ${{ env.NAMESPACE }}"
+          echo "::endgroup::"
+
+      - name: Install OpenShift CLI
+        uses: redhat-actions/openshift-tools-installer@v1
+        with:
+          oc: 4
+
+      - name: Login to OpenShift
+        uses: redhat-actions/oc-login@v1
+        with:
+          openshift_server_url: ${{ secrets.OPENSHIFT_SERVER }}
+          openshift_token: ${{ secrets.OPENSHIFT_TOKEN }}
+          insecure_skip_tls_verify: true # Set to false if we have a valid certificate
+
+      - name: Deploy metrics-summarizer with Makefile
+        env:
+          HF_TOKEN: ${{ secrets.HUGGINGFACE_API_KEY }}
+          NAMESPACE: ${{ env.NAMESPACE }}
+        run: |
+          # Run make target from root dir
+          make install
