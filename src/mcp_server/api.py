@@ -1,5 +1,10 @@
 """FastAPI application setup for Observability MCP Server with report endpoints."""
 
+# Traceloop must run before any LLM SDK clients are imported/constructed.
+from mcp_server.traceloop_bootstrap import init_traceloop_from_env
+
+init_traceloop_from_env()
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
